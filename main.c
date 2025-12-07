@@ -534,6 +534,429 @@ double fastGreedy(adjList *graph, size_t edgeCount)
     return currentMod;
 }
 
+/**
+ * Helper: Find the best community for a node based on connection weights.
+ * Returns the community label with the most edge weight to the node.
+ */
+static unsigned short findBestCommunity(adjList *graph, int nodeIdx, unsigned short maxLabel)
+{
+    size_t *commWeights = calloc((size_t)maxLabel + 1, sizeof(size_t));
+    if (!commWeights)
+        return 1;
+
+    node *cur = graph->list[nodeIdx]->next;
+    while (cur)
+    {
+        int neighborIdx = cur->v - 1;
+        if (neighborIdx >= 0 && neighborIdx < graph->n)
+        {
+            unsigned short neighborComm = graph->communities[neighborIdx];
+            if (neighborComm > 0 && neighborComm <= maxLabel)
+                commWeights[neighborComm] += cur->weight;
+        }
+        cur = cur->next;
+    }
+
+    unsigned short bestComm = 1;
+    size_t bestWeight = 0;
+    for (unsigned short c = 1; c <= maxLabel; ++c)
+    {
+        if (commWeights[c] > bestWeight)
+        {
+            bestWeight = commWeights[c];
+            bestComm = c;
+        }
+    }
+
+    free(commWeights);
+    return bestComm;
+}
+
+/**
+ * Helper: Count members in a community
+ */
+static size_t countCommunityMembers(adjList *graph, unsigned short community)
+{
+    size_t count = 0;
+    for (int i = 0; i < graph->n; ++i)
+        if (graph->communities[i] == community)
+            count++;
+    return count;
+}
+
+/**
+ * Personal algorithm for community detection based on degree-ordered node processing.
+ *
+ * This algorithm works by:
+ * 1. Selecting the top K highest-degree nodes as community seeds (K = targetCommunityCount)
+ * 2. Each seed forms a community with its direct neighbors
+ * 3. Remaining unassigned nodes are assigned to their best-connected community
+ * 4. Local refinement using modularity optimization
+ * 5. Optional: merge small communities if they exist
+ *
+ * @param graph Pointer to the adjacency list representation of the graph.
+ * @param edgeCount Total number of edges in the graph.
+ */
+void personalAlg(adjList *graph, size_t edgeCount)
+{
+    if (!graph || edgeCount == 0)
+        return;
+
+    // Target parameters - can be adjusted
+    const size_t targetCommunityCount = 2;
+    const size_t minCommunitySize = 2; // Communities smaller than this get merged
+
+    // Create array of node indices sorted by degree (descending)
+    int *nodesByDegree = malloc(graph->n * sizeof(int));
+    if (!nodesByDegree)
+        return;
+
+    for (int i = 0; i < graph->n; ++i)
+        nodesByDegree[i] = i;
+
+    // Sort nodes by degree descending
+    for (int i = 0; i < graph->n - 1; ++i)
+    {
+        for (int j = 0; j < graph->n - i - 1; ++j)
+        {
+            if (graph->degrees[nodesByDegree[j]] < graph->degrees[nodesByDegree[j + 1]])
+            {
+                int temp = nodesByDegree[j];
+                nodesByDegree[j] = nodesByDegree[j + 1];
+                nodesByDegree[j + 1] = temp;
+            }
+        }
+    }
+
+    // Reset all communities
+    for (int i = 0; i < graph->n; ++i)
+        graph->communities[i] = 0;
+
+    printf("\n=== Personal Algorithm (Degree-Based Community Detection) ===\n\n");
+    printf("Parameters: targetCommunities=%zu, minCommunitySize=%zu\n\n",
+           targetCommunityCount, minCommunitySize);
+
+    // Phase 1: Select top K highest-degree nodes as seeds
+    printf("--- Phase 1: Select Seed Nodes ---\n\n");
+
+    unsigned short nextCommunityLabel = 1;
+    size_t seedsCreated = 0;
+
+    for (int rank = 0; rank < graph->n && seedsCreated < targetCommunityCount; ++rank)
+    {
+        int nodeIdx = nodesByDegree[rank];
+
+        // Skip if this node is already assigned (neighbor of a previous seed)
+        if (graph->communities[nodeIdx] != 0)
+            continue;
+
+        // Create new community with this node as seed
+        unsigned short currentLabel = nextCommunityLabel++;
+        graph->communities[nodeIdx] = currentLabel;
+
+        printf("Seed %zu: Node %d (degree %zu) -> Community %hu\n",
+               seedsCreated + 1, nodeIdx + 1, graph->degrees[nodeIdx], currentLabel);
+
+        // Assign all unassigned neighbors to this community
+        node *cur = graph->list[nodeIdx]->next;
+        int neighborsAdded = 0;
+        while (cur)
+        {
+            int neighborIdx = cur->v - 1;
+            if (neighborIdx >= 0 && neighborIdx < graph->n)
+            {
+                if (graph->communities[neighborIdx] == 0)
+                {
+                    graph->communities[neighborIdx] = currentLabel;
+                    neighborsAdded++;
+                }
+            }
+            cur = cur->next;
+        }
+
+        double density = communityDensity(graph, currentLabel);
+        size_t memberCount = countCommunityMembers(graph, currentLabel);
+        printf("  Added %d neighbors, Community size: %zu, Density: %.4f\n\n",
+               neighborsAdded, memberCount, density);
+
+        seedsCreated++;
+    }
+
+    // Phase 2: Assign remaining unassigned nodes to best-connected community
+    printf("--- Phase 2: Assign Remaining Nodes ---\n\n");
+
+    unsigned short currentMaxLabel = maxCommunityLabel(graph);
+    int reassignedCount = 0;
+
+    // Keep assigning until all nodes are in a community
+    int changed;
+    do
+    {
+        changed = 0;
+        for (int i = 0; i < graph->n; ++i)
+        {
+            if (graph->communities[i] != 0)
+                continue;
+
+            // Find best-connected community
+            size_t *commWeights = calloc((size_t)currentMaxLabel + 1, sizeof(size_t));
+            if (!commWeights)
+                continue;
+
+            node *cur = graph->list[i]->next;
+            while (cur)
+            {
+                int neighborIdx = cur->v - 1;
+                if (neighborIdx >= 0 && neighborIdx < graph->n)
+                {
+                    unsigned short neighborComm = graph->communities[neighborIdx];
+                    if (neighborComm > 0 && neighborComm <= currentMaxLabel)
+                        commWeights[neighborComm] += cur->weight;
+                }
+                cur = cur->next;
+            }
+
+            unsigned short bestComm = 0;
+            size_t bestWeight = 0;
+            for (unsigned short c = 1; c <= currentMaxLabel; ++c)
+            {
+                if (commWeights[c] > bestWeight)
+                {
+                    bestWeight = commWeights[c];
+                    bestComm = c;
+                }
+            }
+
+            free(commWeights);
+
+            if (bestComm > 0)
+            {
+                graph->communities[i] = bestComm;
+                reassignedCount++;
+                changed = 1;
+            }
+        }
+    } while (changed);
+
+    // Check for any still-unassigned nodes (disconnected components)
+    for (int i = 0; i < graph->n; ++i)
+    {
+        if (graph->communities[i] == 0)
+        {
+            // Assign to community 1 as fallback
+            graph->communities[i] = 1;
+            reassignedCount++;
+        }
+    }
+
+    printf("Assigned %d nodes to communities based on connections.\n", reassignedCount);
+
+    renumberCommunities(graph);
+    refreshCommunityCount(graph);
+
+    // Print intermediate state
+    printf("\nAfter initial assignment:\n");
+    currentMaxLabel = maxCommunityLabel(graph);
+    for (unsigned short c = 1; c <= currentMaxLabel; ++c)
+    {
+        size_t memberCount = countCommunityMembers(graph, c);
+        double density = communityDensity(graph, c);
+        if (memberCount > 0)
+            printf("  Community %hu: %zu members, density = %.4f\n", c, memberCount, density);
+    }
+    printf("  Modularity: %.5f\n\n", modularity(graph, edgeCount));
+
+    // Phase 3: Local refinement - try moving nodes to improve modularity
+    printf("--- Phase 3: Local Refinement (Modularity Optimization) ---\n\n");
+
+    double prevMod = modularity(graph, edgeCount);
+    int refinementIterations = 0;
+    const int maxRefinementIterations = 20;
+
+    while (refinementIterations < maxRefinementIterations)
+    {
+        int moved = 0;
+        currentMaxLabel = maxCommunityLabel(graph);
+
+        for (int i = 0; i < graph->n; ++i)
+        {
+            unsigned short oldComm = graph->communities[i];
+            double bestDelta = 0.0;
+            unsigned short bestComm = oldComm;
+
+            // Try moving to each neighboring community
+            node *cur = graph->list[i]->next;
+            while (cur)
+            {
+                int neighborIdx = cur->v - 1;
+                if (neighborIdx >= 0 && neighborIdx < graph->n)
+                {
+                    unsigned short neighborComm = graph->communities[neighborIdx];
+                    if (neighborComm != oldComm)
+                    {
+                        double dQ = delta_Q(graph, i + 1, neighborComm, edgeCount);
+                        if (dQ > bestDelta)
+                        {
+                            bestDelta = dQ;
+                            bestComm = neighborComm;
+                        }
+                    }
+                }
+                cur = cur->next;
+            }
+
+            if (bestComm != oldComm)
+            {
+                graph->communities[i] = bestComm;
+                moved++;
+            }
+        }
+
+        if (moved == 0)
+            break;
+
+        renumberCommunities(graph);
+        refreshCommunityCount(graph);
+
+        double newMod = modularity(graph, edgeCount);
+        printf("Iteration %d: moved %d nodes, modularity %.5f -> %.5f\n",
+               refinementIterations + 1, moved, prevMod, newMod);
+
+        if (newMod <= prevMod + 1e-6)
+        {
+            // No significant improvement, stop
+            break;
+        }
+
+        prevMod = newMod;
+        refinementIterations++;
+    }
+
+    if (refinementIterations == 0)
+        printf("No refinement moves improved modularity.\n");
+
+    // Phase 4: Merge small communities (if any)
+    printf("\n--- Phase 4: Merge Small Communities ---\n\n");
+
+    renumberCommunities(graph);
+    refreshCommunityCount(graph);
+    currentMaxLabel = maxCommunityLabel(graph);
+
+    int totalMerges = 0;
+    int mergesMade;
+    do
+    {
+        mergesMade = 0;
+        currentMaxLabel = maxCommunityLabel(graph);
+
+        // Only merge if we have more than target communities
+        if (graph->communityCount <= targetCommunityCount)
+            break;
+
+        for (unsigned short c = 1; c <= currentMaxLabel; ++c)
+        {
+            size_t memberCount = countCommunityMembers(graph, c);
+            if (memberCount == 0)
+                continue;
+
+            // Only merge if community is too small
+            if (memberCount < minCommunitySize)
+            {
+                // Find best community to merge into
+                size_t *interCommWeights = calloc((size_t)currentMaxLabel + 1, sizeof(size_t));
+                if (!interCommWeights)
+                    continue;
+
+                for (int i = 0; i < graph->n; ++i)
+                {
+                    if (graph->communities[i] != c)
+                        continue;
+
+                    node *cur = graph->list[i]->next;
+                    while (cur)
+                    {
+                        int neighborIdx = cur->v - 1;
+                        if (neighborIdx >= 0 && neighborIdx < graph->n)
+                        {
+                            unsigned short neighborComm = graph->communities[neighborIdx];
+                            if (neighborComm != c && neighborComm > 0)
+                                interCommWeights[neighborComm] += cur->weight;
+                        }
+                        cur = cur->next;
+                    }
+                }
+
+                unsigned short bestTarget = 0;
+                size_t bestWeight = 0;
+                for (unsigned short t = 1; t <= currentMaxLabel; ++t)
+                {
+                    if (t != c && interCommWeights[t] > bestWeight)
+                    {
+                        bestWeight = interCommWeights[t];
+                        bestTarget = t;
+                    }
+                }
+
+                free(interCommWeights);
+
+                if (bestTarget > 0)
+                {
+                    double density = communityDensity(graph, c);
+                    printf("Merging Community %hu (%zu members, density=%.4f) -> Community %hu\n",
+                           c, memberCount, density, bestTarget);
+
+                    for (int i = 0; i < graph->n; ++i)
+                    {
+                        if (graph->communities[i] == c)
+                            graph->communities[i] = bestTarget;
+                    }
+
+                    mergesMade++;
+                    totalMerges++;
+                    renumberCommunities(graph);
+                    refreshCommunityCount(graph);
+                    break;
+                }
+            }
+        }
+    } while (mergesMade > 0);
+
+    if (totalMerges > 0)
+        printf("\nTotal merges performed: %d\n", totalMerges);
+    else
+        printf("No small communities to merge.\n");
+
+    // Renumber communities to eliminate gaps
+    renumberCommunities(graph);
+    refreshCommunityCount(graph);
+
+    // Calculate final metrics
+    double finalMod = modularity(graph, edgeCount);
+
+    printf("\n=== Algorithm Complete ===\n");
+    printf("Final Modularity: %.5f\n", finalMod);
+    printf("Final Community Count: %zu\n\n", graph->communityCount);
+
+    // Print density for each community
+    unsigned short maxLabel = maxCommunityLabel(graph);
+    printf("Community Densities:\n");
+    for (unsigned short c = 1; c <= maxLabel; ++c)
+    {
+        double density = communityDensity(graph, c);
+        size_t memberCount = 0;
+        for (int i = 0; i < graph->n; ++i)
+            if (graph->communities[i] == c)
+                memberCount++;
+        if (memberCount > 0)
+            printf("  Community %hu: %zu members, density = %.4f\n", c, memberCount, density);
+    }
+    printf("\n");
+
+    printCommunityAssignments(graph);
+
+    free(nodesByDegree);
+}
+
 int main()
 {
     // Graph initialization
@@ -550,6 +973,7 @@ int main()
         printf("2) Run Phase 1 of Louvain Method\n");
         printf("3) Run Phase 2 of Louvain Method\n");
         printf("4) Run Fast Greedy Louvain Method\n");
+        printf("5) Run Personal Algorithm (high-degree seed)\n");
         printf("0) Exit\n> ");
         if (scanf("%d", &choice) != 1)
             break;
@@ -589,6 +1013,10 @@ int main()
             printf("\nFast Greedy completed.\n");
             printf("Current Modularity: %.5f, Community Count: %lld\n\n", finalMod, graph->communityCount);
             printCommunityAssignments(graph);
+        }
+        else if (choice == 5)
+        {
+            personalAlg(graph, edgeCount);
         }
     } while (choice != 0);
 

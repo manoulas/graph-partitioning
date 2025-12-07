@@ -329,3 +329,120 @@ size_t gatherCommunityPairs(adjList *graph, CommEdge **outPairs)
     *outPairs = pairs;
     return merged;
 }
+
+size_t nodesWithMostEdges(adjList *graph, int **outNodes)
+{
+    if (!graph || !graph->degrees || !outNodes)
+        return 0;
+
+    size_t maxDegree = 0;
+    for (int i = 0; i < graph->n; ++i)
+    {
+        if (graph->degrees[i] > maxDegree)
+            maxDegree = graph->degrees[i];
+    }
+
+    size_t count = 0;
+    for (int i = 0; i < graph->n; ++i)
+        if (graph->degrees[i] == maxDegree)
+            ++count;
+
+    if (count == 0)
+    {
+        *outNodes = NULL;
+        return 0;
+    }
+
+    int *nodes = malloc(count * sizeof(int));
+    if (!nodes)
+        return 0;
+
+    size_t idx = 0;
+    for (int i = 0; i < graph->n; ++i)
+    {
+        if (graph->degrees[i] == maxDegree)
+            nodes[idx++] = i + 1;
+    }
+
+    *outNodes = nodes;
+    return count; // number of nodes with the highest degree
+}
+
+double communityDensity(adjList *graph, unsigned short community)
+{
+    if (!graph || !graph->list || !graph->communities || community == 0)
+        return 0.0;
+
+    size_t internal = 0;
+    size_t external = 0;
+    for (int i = 0; i < graph->n; ++i)
+    {
+        if (graph->communities[i] != community)
+            continue;
+
+        node *cur = graph->list[i]->next;
+        while (cur)
+        {
+            int neighborIdx = cur->v - 1;
+            if (neighborIdx < 0 || neighborIdx >= graph->n)
+            {
+                cur = cur->next;
+                continue;
+            }
+
+            if (graph->communities[neighborIdx] == community)
+                internal += cur->weight;
+            else
+                external += cur->weight;
+
+            cur = cur->next;
+        }
+    }
+
+    internal /= 2; // each internal edge appears twice in the adjacency lists
+    return external == 0 ? (double)internal : (double)internal / (double)external;
+}
+
+unsigned short assignHighestDegreeCommunity(adjList *graph, double *outBeforeDensity, double *outAfterDensity)
+{
+    if (!graph || !graph->communities)
+        return 0;
+
+    int *topNodes = NULL;
+    size_t topCount = nodesWithMostEdges(graph, &topNodes);
+    if (topCount == 0)
+    {
+        free(topNodes);
+        return 0;
+    }
+
+    int hub = topNodes[0];
+    free(topNodes);
+
+    if (hub < 1 || hub > graph->n)
+        return 0;
+
+    unsigned short targetCommunity = graph->communities[hub - 1];
+    if (targetCommunity == 0)
+        return 0;
+
+    double before = communityDensity(graph, targetCommunity);
+    graph->communities[hub - 1] = targetCommunity;
+
+    node *cur = graph->list[hub - 1]->next;
+    while (cur)
+    {
+        int idx = cur->v - 1;
+        if (idx >= 0 && idx < graph->n)
+            graph->communities[idx] = targetCommunity;
+        cur = cur->next;
+    }
+
+    double after = communityDensity(graph, targetCommunity);
+    if (outBeforeDensity)
+        *outBeforeDensity = before;
+    if (outAfterDensity)
+        *outAfterDensity = after;
+
+    return targetCommunity;
+}

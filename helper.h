@@ -34,6 +34,9 @@ unsigned short maxCommunityLabel(adjList *graph);
 // Populates outPairs with aggregated community-community edge weights; returns the edge count or SIZE_MAX on failure
 size_t gatherCommunityPairs(adjList *graph, CommEdge **outPairs);
 
+// Returns the nodes with the most edges in the graph, multiple nodes if there's a tie
+size_t nodesWithMostEdges(adjList *graph, int **outNodes);
+
 /**
  * @brief Compares two edge structures to determine their relative order for sorting.
  *
@@ -47,5 +50,11 @@ size_t gatherCommunityPairs(adjList *graph, CommEdge **outPairs);
  * @return int Negative value if p1 < p2, zero if p1 == p2, positive value if p1 > p2
  */
 int cmpEdge(const void *p1, const void *p2);
+
+// Computes the ratio of internal community edge weight to the weight of edges leaving the community.
+// Returns the internal weight if the community has no outgoing edges.
+double communityDensity(adjList *graph, unsigned short community);
+// Assigns the highest-degree node and its neighbors to that node’s community, returning the label and reporting density before/after joining.
+unsigned short assignHighestDegreeCommunity(adjList *graph, double *outBeforeDensity, double *outAfterDensity);
 
 #endif
