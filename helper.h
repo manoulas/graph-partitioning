@@ -57,4 +57,10 @@ double communityDensity(adjList *graph, unsigned short community);
 // Assigns the highest-degree node and its neighbors to that node’s community, returning the label and reporting density before/after joining.
 unsigned short assignHighestDegreeCommunity(adjList *graph, double *outBeforeDensity, double *outAfterDensity);
 
+// for personalAlg
+unsigned short findBestCommunity(adjList *graph, int nodeIdx, unsigned short maxLabel);
+
+// for personalAlg
+size_t countCommunityMembers(adjList *graph, unsigned short community);
+
 #endif

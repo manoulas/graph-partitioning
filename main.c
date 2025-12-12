@@ -535,56 +535,6 @@ double fastGreedy(adjList *graph, size_t edgeCount)
 }
 
 /**
- * Helper: Find the best community for a node based on connection weights.
- * Returns the community label with the most edge weight to the node.
- */
-static unsigned short findBestCommunity(adjList *graph, int nodeIdx, unsigned short maxLabel)
-{
-    size_t *commWeights = calloc((size_t)maxLabel + 1, sizeof(size_t));
-    if (!commWeights)
-        return 1;
-
-    node *cur = graph->list[nodeIdx]->next;
-    while (cur)
-    {
-        int neighborIdx = cur->v - 1;
-        if (neighborIdx >= 0 && neighborIdx < graph->n)
-        {
-            unsigned short neighborComm = graph->communities[neighborIdx];
-            if (neighborComm > 0 && neighborComm <= maxLabel)
-                commWeights[neighborComm] += cur->weight;
-        }
-        cur = cur->next;
-    }
-
-    unsigned short bestComm = 1;
-    size_t bestWeight = 0;
-    for (unsigned short c = 1; c <= maxLabel; ++c)
-    {
-        if (commWeights[c] > bestWeight)
-        {
-            bestWeight = commWeights[c];
-            bestComm = c;
-        }
-    }
-
-    free(commWeights);
-    return bestComm;
-}
-
-/**
- * Helper: Count members in a community
- */
-static size_t countCommunityMembers(adjList *graph, unsigned short community)
-{
-    size_t count = 0;
-    for (int i = 0; i < graph->n; ++i)
-        if (graph->communities[i] == community)
-            count++;
-    return count;
-}
-
-/**
  * Personal algorithm for community detection based on degree-ordered node processing.
  *
  * This algorithm works by:

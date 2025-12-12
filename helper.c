@@ -330,6 +330,7 @@ size_t gatherCommunityPairs(adjList *graph, CommEdge **outPairs)
     return merged;
 }
 
+// for personalAlg
 size_t nodesWithMostEdges(adjList *graph, int **outNodes)
 {
     if (!graph || !graph->degrees || !outNodes)
@@ -368,6 +369,7 @@ size_t nodesWithMostEdges(adjList *graph, int **outNodes)
     return count; // number of nodes with the highest degree
 }
 
+// for personalAlg
 double communityDensity(adjList *graph, unsigned short community)
 {
     if (!graph || !graph->list || !graph->communities || community == 0)
@@ -403,6 +405,7 @@ double communityDensity(adjList *graph, unsigned short community)
     return external == 0 ? (double)internal : (double)internal / (double)external;
 }
 
+// for personalAlg
 unsigned short assignHighestDegreeCommunity(adjList *graph, double *outBeforeDensity, double *outAfterDensity)
 {
     if (!graph || !graph->communities)
@@ -445,4 +448,49 @@ unsigned short assignHighestDegreeCommunity(adjList *graph, double *outBeforeDen
         *outAfterDensity = after;
 
     return targetCommunity;
+}
+
+// for personalAlg
+unsigned short findBestCommunity(adjList *graph, int nodeIdx, unsigned short maxLabel)
+{
+    size_t *commWeights = calloc((size_t)maxLabel + 1, sizeof(size_t));
+    if (!commWeights)
+        return 1;
+
+    node *cur = graph->list[nodeIdx]->next;
+    while (cur)
+    {
+        int neighborIdx = cur->v - 1;
+        if (neighborIdx >= 0 && neighborIdx < graph->n)
+        {
+            unsigned short neighborComm = graph->communities[neighborIdx];
+            if (neighborComm > 0 && neighborComm <= maxLabel)
+                commWeights[neighborComm] += cur->weight;
+        }
+        cur = cur->next;
+    }
+
+    unsigned short bestComm = 1;
+    size_t bestWeight = 0;
+    for (unsigned short c = 1; c <= maxLabel; ++c)
+    {
+        if (commWeights[c] > bestWeight)
+        {
+            bestWeight = commWeights[c];
+            bestComm = c;
+        }
+    }
+
+    free(commWeights);
+    return bestComm;
+}
+
+// for personalAlg
+size_t countCommunityMembers(adjList *graph, unsigned short community)
+{
+    size_t count = 0;
+    for (int i = 0; i < graph->n; ++i)
+        if (graph->communities[i] == community)
+            count++;
+    return count;
 }
