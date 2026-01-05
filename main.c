@@ -547,14 +547,18 @@ double fastGreedy(adjList *graph, size_t edgeCount)
  * @param graph Pointer to the adjacency list representation of the graph.
  * @param edgeCount Total number of edges in the graph.
  */
-void personalAlg(adjList *graph, size_t edgeCount)
+void personalAlg(adjList *graph, size_t edgeCount, size_t targetCommunityCount, size_t minCommunitySize)
 {
     if (!graph || edgeCount == 0)
         return;
 
-    // Target parameters - can be adjusted
-    const size_t targetCommunityCount = 2;
-    const size_t minCommunitySize = 2; // Communities smaller than this get merged
+    // basic validation / clamping
+    if (targetCommunityCount == 0)
+        targetCommunityCount = 1;
+    if (minCommunitySize == 0)
+        minCommunitySize = 1;
+    if (targetCommunityCount > (size_t)graph->n)
+        targetCommunityCount = (size_t)graph->n;
 
     // Create array of node indices sorted by degree (descending)
     int *nodesByDegree = malloc(graph->n * sizeof(int));
@@ -966,7 +970,18 @@ int main()
         }
         else if (choice == 5)
         {
-            personalAlg(graph, edgeCount);
+            size_t targetCommunityCount = 2;
+            size_t minCommunitySize = 2;
+
+            printf("Enter targetCommunityCount and minCommunitySize (e.g., \"2 2\"): ");
+            if (scanf("%zu %zu", &targetCommunityCount, &minCommunitySize) != 2)
+            {
+                // fall back to defaults if input is invalid
+                targetCommunityCount = 2;
+                minCommunitySize = 2;
+            }
+
+            personalAlg(graph, edgeCount, targetCommunityCount, minCommunitySize);
         }
     } while (choice != 0);
 
